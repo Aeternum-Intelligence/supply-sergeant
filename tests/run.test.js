@@ -41,8 +41,10 @@ test('hook gives one reminder at a time, in order', (t) => {
 });
 
 test('hooks cannot hide behind odd spelling', () => {
-  for (const head of ['hooks:', '"hooks":', "'hooks' :", '{hooks: {}}', '"h\\u006foks":', '? hooks']) assert.ok(skillHooks(`---\nname: a\n${head}\n---\nbody`), head);
+  for (const head of ['hooks:', '"hooks":', "'hooks' :", '{hooks: {}}', '"h\\u006foks":', '? hooks', '!!str hooks: {}', '&a hooks:']) assert.ok(skillHooks(`---\nname: a\n${head}\n---\nbody`), head);
   assert.ok(!skillHooks('---\nname: a\ndescription: about hooks\n---\nhooks: in the body'));
+  assert.ok(!skillHooks('---\nname: a\ndescription: |\n  **Use when** asked\n  hooks: are mentioned\n---\nbody'));
+  assert.ok(skillHooks('---\n  name: a\n  hooks:\n---\nbody'));
   assert.ok(manifestKeys('{"h\\u006foks": {}}').hooks);
   assert.ok(manifestKeys('{"plugins":[{"name":"a","mcpServers":{}}]}').servers);
   assert.equal(manifestKeys('{bad'), null);

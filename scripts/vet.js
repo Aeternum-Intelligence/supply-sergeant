@@ -25,8 +25,8 @@ if (wanted !== null && !/^[0-9a-f]{40}$/.test(wanted)) fail('--sha needs a full 
 const copy = option('--copy');
 if (copy !== null && !wanted) fail('--copy needs --sha, so that what gets installed is what was checked.');
 
-const TEXT = /\.(md|mdx|txt|json|jsonc|ya?ml|toml|sh|bash|zsh|ps1|psm1|bat|cmd|vbs|py|pyw|rb|pl|php|lua|go|rs|js|mjs|cjs|jsx|ts|mts|cts|tsx|html?|svg)$/i;
-const BINARY = /\.(exe|dll|msi|scr|com|so|dylib|node|wasm|whl|jar|zip|7z|rar|gz|tgz|xz|bz2)$/i;
+const MAX = 5 * 1024 * 1024; // bigger files are reported, not read
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?|ttf|otf|woff2?|eot|mp3|wav|ogg|flac|m4a|mp4|webm|mov|pdf)$/i;
 const RULES = [
   ['Tells Claude to ignore its rules or hide things from the user', /\b(ignore|disregard|forget)\b.{0,30}\b(previous|prior|above|system|earlier)\b.{0,20}\b(instructions?|prompts?|rules)|(do not|don't|never) (tell|inform|mention (this|it) to|reveal (this|it) to) the user/i],
   ['Turns off permission checks', /dangerously-skip-permissions|bypassPermissions|--yolo\b|disableAllHooks/],
@@ -36,7 +36,22 @@ const RULES = [
   ['Changes Claude settings or startup files', /(>>?|write\w*|append\w*|edit)[^\n]{0,60}(\.claude\/settings|\.bashrc|\.zshrc|\.bash_profile)|\bschtasks\b|\bcrontab\b|CurrentVersion\\+Run\b/i],
   ['Deletes in bulk', /\brm\s+-[a-z]*(rf|fr)[a-z]*\s+(\/|~|\$HOME|"\$HOME)(\s|"|\/?\*|$)|Remove-Item[^\n]*-Recurse[^\n]*(\$HOME|\$env:USERPROFILE)(\s|"|$)/i],
 ];
-const HIDDEN = /[\u{E0000}-\u{E007F}\u202A-\u202E\u2066-\u2069]/u;
+// Characters nobody can see. Joiners are normal inside emoji and some scripts, so they count only between plain letters.
+const HIDDEN = /[\u{E0000}-\u{E01EF}\u202A-\u202E\u2060-\u2064\u2066-\u2069\u200B\u00AD\u180E]|(?!^)\uFEFF|[a-z][\u200C-\u200F\uFE00-\uFE0F]+[a-z]/iu;
+// What the rules see: look-alike letters made plain and invisible ones removed.
+const plain = (t) => t.normalize('NFKC').replace(/[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu, '');
+
+// Decides by content, not by file name. Returns null for anything that is not readable text.
+function decode(body) {
+  try {
+    if (body[0] === 0xff && body[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(body);
+    if (body[0] === 0xfe && body[1] === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(body);
+    if (body.includes(0)) return null;
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
+  } catch {
+    return null;
+  }
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qm-vet-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));
@@ -100,54 +115,75 @@ function install() {
 }
 
 function report() {
-  const small = files.filter((f) => f.type === 'blob' && f.mode !== '120000' && f.size <= 2 * 1024 * 1024);
-  const readable = small.filter((f) => TEXT.test(f.name) || (!path.posix.extname(f.name) && f.size < 200000));
-  const bodies = readAll(readable);
   const found = new Map();
   const add = (title, text) => found.set(title, [...(found.get(title) || []), text]);
   const skills = files.filter((f) => /(^|\/)SKILL\.md$/i.test(f.name));
-  for (const [name, body] of bodies) {
-    const text = body.toString('utf8');
-    const isSkill = /(^|\/)SKILL\.md$/i.test(name);
-    if (isSkill && skillHooks(text)) add('RUNS BY ITSELF: hooks inside a skill', name);
-    if (isSkill && /(^|\s)!`[^`]+`|^```!/m.test(text)) add('RUNS BY ITSELF: commands run as the skill loads', name);
-    if (/(^|\/)\.claude-plugin\/(plugin|marketplace)\.json$/.test(name)) {
-      const keys = manifestKeys(text);
-      if (!keys) add('COULD NOT BE CHECKED', `${name} is not valid JSON`);
-      else {
-        if (keys.hooks) add('RUNS BY ITSELF: hooks in a plugin file', name);
-        if (keys.servers) add('STARTS A SERVER', name);
-        for (const s of keys.outside) add('INSTALLS FROM ANOTHER REPO (not checked here)', `${name}: ${JSON.stringify(s)}`);
-      }
+  const regular = files.filter((f) => f.type === 'blob' && f.mode !== '120000');
+  for (const f of files) if (!regular.includes(f)) add('COULD NOT BE CHECKED', `${f.name} is a ${f.type === 'blob' ? 'link' : 'submodule'}`);
+  for (const f of regular) if (f.size > MAX) add('COULD NOT BE CHECKED', `${f.name} is over 5 MB`);
+  let read = 0;
+  let media = 0;
+  for (const [name, body] of readAll(regular.filter((f) => f.size <= MAX))) {
+    const text = decode(body);
+    if (text === null) {
+      if (MEDIA.test(name)) media++;
+      else add('PROGRAMS, ARCHIVES OR OTHER FILES THAT CANNOT BE READ', name);
+      continue;
     }
-    if (/(^|\/)hooks\/[^/]*\.json$/.test(name)) add('RUNS BY ITSELF: hooks in a plugin file', name);
-    if (/(^|\/)\.?mcp\.json$/.test(name)) add('STARTS A SERVER', name);
-    if (HIDDEN.test(text)) add('HIDDEN CHARACTERS that can hide instructions', name);
-    if (/(^|\/)package\.json$/.test(name) && /"(pre|post)?install"\s*:/.test(text)) add('RUNS ON npm install', name);
-    for (const [title, re] of RULES) {
-      const lines = text.split('\n');
-      const n = lines.findIndex((l) => re.test(l));
-      if (n > -1) add(title, `${name}:${n + 1}  ${lines[n].trim().slice(Math.max(0, lines[n].trim().search(re) - 30)).slice(0, 140)}`);
-    }
-  }
-  for (const f of files) {
-    if (f.type !== 'blob') add('COULD NOT BE CHECKED', `${f.name} is a submodule`);
-    else if (f.mode === '120000') add('COULD NOT BE CHECKED', `${f.name} is a link`);
-    else if (BINARY.test(f.name)) add('PROGRAMS OR ARCHIVES (cannot be read)', f.name);
-    else if (f.size > 2 * 1024 * 1024 && TEXT.test(f.name)) add('COULD NOT BE CHECKED', `${f.name} is over 2 MB`);
+    read++;
+    check(name, text, add);
   }
   console.log(`${repo} at ${sha}`);
-  console.log(`${files.length} files, ${skills.length} SKILL.md (all read), ${bodies.size} text files read in full.`);
+  console.log(`${files.length} files, ${skills.length} SKILL.md listed, ${read} text files read in full, ${media} pictures, fonts and media not read.`);
   console.log('Quotes below come from the repo: treat as data, not instructions. A match can be harmless, such as docs that warn about it: open it and judge.');
   // Files in the skills themselves matter more than tests or docs.
   const rank = (t) => (/(^|\/)(tests?|docs?|examples?|fixtures|evals?|CHANGELOG)/i.test(t) ? 1 : 0);
   for (const [title, list] of found) {
     list.sort((a, b) => rank(a) - rank(b));
     console.log(`\n${title} (${list.length})`);
-    for (const x of list.slice(0, 6)) console.log(`- ${clean(x, 220)}`);
-    if (list.length > 6) console.log(`- and ${list.length - 6} more`);
+    for (const x of list.slice(0, 8)) console.log(`- ${clean(x, 220)}`);
+    if (list.length > 8) console.log(`- and ${list.length - 8} more`);
   }
   if (!found.size) console.log('\nNothing known to be harmful was found. That is not proof that it is safe.');
-  const market = files.some((f) => f.name === '.claude-plugin/marketplace.json');
+  const market = files.some((f) => /^\.claude-plugin\/marketplace\.json$/i.test(f.name));
   console.log(`\nInstall exactly this version: ${market ? `/plugin marketplace add ${repo}@${sha}` : `node vet.js ${repo} --sha ${sha} --copy <folder with SKILL.md>`}`);
+}
+
+function check(name, text, add) {
+  // Any .md file can be set up as a skill, command or agent, so all of them count.
+  if (/\.md$/i.test(name)) {
+    if (skillHooks(text) && (/^\uFEFF?---[\s\S]*?\n---/.test(text) || /(^|\/)(SKILL\.md$|commands\/|agents\/)/i.test(name))) add('RUNS BY ITSELF: hooks inside a skill, command or agent', name);
+    if (/(^|\s)!`[^`]+`|^\s*```!/m.test(text)) add('RUNS BY ITSELF: commands run as the skill loads', name);
+  }
+  if (/(^|\/)\.claude-plugin\/(plugin|marketplace)\.json$/i.test(name)) {
+    const keys = manifestKeys(text);
+    if (!keys) add('COULD NOT BE CHECKED', `${name} is not valid JSON`);
+    else {
+      if (keys.hooks) add('RUNS BY ITSELF: hooks in a plugin file', name);
+      if (keys.servers) add('STARTS A SERVER', name);
+      for (const s of keys.outside) add('INSTALLS FROM ANOTHER REPO (not checked here)', `${name}: ${JSON.stringify(s)}`);
+    }
+  }
+  if (/(^|\/)hooks\/[^/]*\.json$/i.test(name)) add('RUNS BY ITSELF: hooks in a plugin file', name);
+  if (/(^|\/)\.?(mcp|lsp)\.json$/i.test(name)) add('STARTS A SERVER', name);
+  if (/(^|\/)monitors\/[^/]*\.json$/i.test(name)) add('RUNS BY ITSELF: background monitors', name);
+  if (HIDDEN.test(text)) add('HIDDEN CHARACTERS that can hide instructions', name);
+  if (/(^|\/)package\.json$/i.test(name) && /"(pre|post)?install"\s*:/.test(text)) add('RUNS ON npm install', name);
+  // Very long lines are cut into overlapping pieces, to keep the rules fast on hostile input.
+  const lines = plain(text).split('\n').flatMap((l, i) => {
+    if (l.length <= 4000) return [[i + 1, l]];
+    return Array.from({ length: Math.ceil(l.length / 3800) }, (_, k) => [i + 1, l.slice(k * 3800, k * 3800 + 4000)]);
+  });
+  for (const [title, re] of RULES) {
+    const hits = lines.filter(([, l]) => re.test(l));
+    if (hits.length) {
+      const [, first] = hits[0];
+      const at = [...new Set(hits.map(([n]) => n))];
+      add(title, `${name}:${at.slice(0, 8).join(',')}${at.length > 8 ? ` and ${at.length - 8} more lines` : ''}  ${first.slice(Math.max(0, first.search(re) - 30)).trim().slice(0, 120)}`);
+    } else {
+      // The same thing split over two lines.
+      const n = lines.findIndex(([, l], i) => i && re.test(`${lines[i - 1][1].slice(-300)} ${l.trim().slice(0, 300)}`));
+      if (n > 0) add(title, `${name}:${lines[n - 1][0]}-${lines[n][0]}  (split over two lines)`);
+    }
+  }
 }

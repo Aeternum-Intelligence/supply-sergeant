@@ -40,7 +40,10 @@ function manifestKeys(text) {
 function skillHooks(text) {
   const head = (text.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---/) || [])[1];
   if (head === undefined) return /^\uFEFF?---/.test(text);
-  return /^\s*["']?hooks["']?\s*:/im.test(head) || /^\s*[{?]/m.test(head) || /^\s*"[^"]*\\[^"]*"\s*:/m.test(head) || /^\s*<<\s*:/m.test(head);
+  // Only lines at the outermost level are keys; deeper ones are often just the description's text.
+  const lines = head.split(/\r?\n/).filter((l) => l.trim() && !/^\s*#/.test(l));
+  const depth = lines.length ? lines[0].search(/\S/) : 0;
+  return lines.some((l) => l.search(/\S/) <= depth && /^\s*(["']?hooks["']?\s*:|[{?!&*]|"[^"]*\\[^"]*"\s*:|<<\s*:)/i.test(l));
 }
 
 // Look inside the repo: does it hold a skill or plugin, and what could run on this machine?
@@ -51,8 +54,8 @@ async function inspect(repo, fetchJson = get) {
   const files = tree.tree.filter((f) => f.type === 'blob').map((f) => f.path);
   const count = (re) => files.filter((f) => re.test(f)).length;
   const skills = count(/(^|\/)SKILL\.md$/i);
-  const market = files.includes('.claude-plugin/marketplace.json');
-  const manifests = files.filter((f) => /(^|\/)\.claude-plugin\/(plugin|marketplace)\.json$/.test(f));
+  const market = files.some((f) => /^\.claude-plugin\/marketplace\.json$/i.test(f));
+  const manifests = files.filter((f) => /(^|\/)\.claude-plugin\/(plugin|marketplace)\.json$/i.test(f));
   if (!skills && !manifests.length) return null;
 
   // Hooks and servers can also be declared inside the manifests, and hooks at the top of a SKILL.md.
@@ -69,8 +72,8 @@ async function inspect(repo, fetchJson = get) {
   const unread = manifests.length > 6 || declared.includes(null);
   const unreadSkills = skillFiles.length - skillTexts.filter((t) => t !== null).length;
   const risks = [];
-  if (count(/(^|\/)hooks\/[^/]*\.json$/) || declared.some((d) => d && d.hooks) || skillTexts.some((t) => t && skillHooks(t))) risks.push('HOOKS (run automatically)');
-  if (count(/(^|\/)\.?mcp\.json$/) || declared.some((d) => d && d.servers)) risks.push('MCP SERVER');
+  if (count(/(^|\/)hooks\/[^/]*\.json$/i) || declared.some((d) => d && d.hooks) || skillTexts.some((t) => t && skillHooks(t))) risks.push('HOOKS (run automatically)');
+  if (count(/(^|\/)\.?(mcp|lsp)\.json$/i) || declared.some((d) => d && d.servers)) risks.push('MCP SERVER');
   const code = count(/\.(sh|bash|zsh|ps1|psm1|bat|cmd|vbs|py|pyw|rb|pl|php|lua|go|rs|js|mjs|cjs|jsx|ts|mts|tsx)$/i);
   if (code) risks.push(`${code} code files`);
   const binaries = count(/\.(exe|dll|msi|scr|com|so|dylib|node|wasm|whl|jar|zip|7z|rar|gz|tgz|xz|bz2)$/i);
