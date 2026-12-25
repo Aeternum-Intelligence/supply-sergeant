@@ -17,12 +17,12 @@ Route every request for work, including small ones and ones where the right skil
 2. **Pick**, in this order:
    1. a skill the user named
    2. a skill made for this project
-   3. `DATA/go-tos.md` if it exists, then [go-tos.md](reference/go-tos.md) (read both for every routed task; the user's own wins)
+   3. the two lists of preferred skills: `DATA/go-tos.md` (the user's own, which wins), then [go-tos.md](reference/go-tos.md). A hook hands you both when this skill loads; read the files only if it did not
    4. the best match in the session's skill list
 
    Use one skill per job. If two still compete, read both `SKILL.md` files, then choose. Use only names in this session's skill list.
 3. **Add the always-on set** below.
-4. **Show the route line** right after reading `go-tos.md`, before opening project files: load the next skill with the line as the last line of its arguments. A hook shows it to the user and takes it out before the skill reads its arguments. Text written between tool calls often does not reach them, so a message alone is not enough. If no skill comes next, write it as a message. Then start without waiting.
+4. **Show the route line** as soon as you have picked, before opening project files: load the next skill with the line as the last line of its arguments. A hook shows it to the user and takes it out before the skill reads its arguments. Text written between tool calls often does not reach them, so a message alone is not enough. If no skill comes next, write it as a message. Then start without waiting.
 5. **Follow it.** Load one skill at a time, when its step starts. A step covers planning as well as doing: load the design skill before proposing a design, the debugging skill before proposing a cause. If the task changes type, show a new route line the same way.
 6. **Close with it.** The final report ends with a `Route used:` line naming the skills that actually ran, and any planned one that was skipped with the reason.
 
@@ -42,7 +42,7 @@ Example, for "fix the flaky login test and push":
 
 Use it when the user has said exactly what to change and it is only wording, a typo, a comment, formatting, or one value they gave you. Anything that changes program logic, or needs a choice, takes the full route.
 
-Skip `go-tos.md`, brainstorming and `code-review`. Make the edit, then load `superpowers:verification-before-completion` with `Route: light (<the edit>) > verification-before-completion (proof)` as the last line of its arguments. If it turns out bigger, show a full route and switch.
+Skip the lists of preferred skills, brainstorming and `code-review`. Make the edit, then load `superpowers:verification-before-completion` with `Route: light (<the edit>) > verification-before-completion (proof)` as the last line of its arguments. If it turns out bigger, show a full route and switch.
 
 ## Always-on set (full route)
 

@@ -49,7 +49,6 @@ test('the route reaches the user, and the next skill waits once for it', (t) => 
   assert.ok(held(gate([say(text(route)), router])), 'an earlier route does not count');
   assert.equal(gate([router, say(skill(next))]), null, 'only once');
   assert.equal(gate([say(text('no router here'))]), null);
-  assert.equal(gate([router], { name: 'supply-sergeant' }), null);
   assert.equal(gate([router], { agent_id: 'x' }), null, 'subagents do not route');
 
   // In the arguments: shown, and taken out before the skill reads them.
@@ -64,16 +63,73 @@ test('the route reaches the user, and the next skill waits once for it', (t) => 
   assert.equal(gate([router, say(text('`' + route + '`'))]).systemMessage, route);
   assert.equal(gate([router, say(text(route)), say(skill(next))]), null);
   assert.equal(run(sandbox(t), 'hooks/route-first.js', [], 'not json').stdout, '');
+
+  // Typed as a command by the user, the router leaves no tool call behind.
+  const typed = (name, content = `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>x</command-args>`) => JSON.stringify({ type: 'user', message: { content } });
+  for (const name of ['supply-sergeant', 'supply-sergeant:supply-sergeant']) assert.ok(held(gate([typed(name)])), name);
+  assert.equal(gate([typed('supply-sergeant'), say(skill(next))]), null);
+  assert.equal(gate([router, say(skill(next)), typed('qa')]), null, 'another command is not the router');
+  assert.equal(gate([typed('', 'why does <command-name>/supply-sergeant</command-name> show up?')]), null, 'only mentioned');
+
+  // Held back twice at most. Then the skill runs, and the user is told there is no route.
+  const refused = (id) => [say(skill(next, '', id)), JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'PreToolUse:Skill hook error: ' + gate([router]).hookSpecificOutput.permissionDecisionReason }] } })];
+  assert.ok(held(gate([router, ...refused('one')])));
+  const gaveUp = gate([router, ...refused('one'), ...refused('two')]);
+  assert.equal(gaveUp.hookSpecificOutput, undefined);
+  assert.match(gaveUp.systemMessage, /no route/i);
+  assert.equal(gate([router, ...refused('one'), ...refused('two'), say(skill(next, '', 'three'))]), null, 'told once');
+  assert.equal(gate([router, ...refused('one'), say(text(route))]).systemMessage, route);
+
+  for (const mark of ['- ', '> ', '## ', '1. ', '- **']) assert.equal(gate([router, say(text(mark + route))]).systemMessage, route, mark);
+  // Two skills refused in one message are one attempt.
+  const pair = (id, message) => refused(id).map((line, i) => (i ? line : JSON.stringify({ ...JSON.parse(line), message: { ...JSON.parse(line).message, id: message } })));
+  assert.ok(held(gate([router, ...pair('one', 'm1'), ...pair('two', 'm1')])));
+  assert.equal(gate([router, ...pair('one', 'm1'), ...pair('two', 'm2')]).hookSpecificOutput, undefined);
+  // A newer command starts something else.
+  assert.equal(gate([typed('supply-sergeant'), typed('qa')]), null);
+  assert.equal(gate([router, typed('qa')]), null);
+  // Built-in commands are logged with the name first. They start nothing.
+  assert.ok(held(gate([router, typed('', '<command-name>/model</command-name>\n<command-message>model</command-message>')])));
+
+  // Sentences about routes are not routes.
+  for (const words of ['Look for a line starting `Route:` on your first task (a real one)', 'Route: on your first task (a real one)', 'It said Route: brainstorming (x) > b (y)']) assert.ok(held(gate([router, say(text(words))])), words);
+  for (const real of ['Route: light (typo) > c (d)', 'Route: no skill: searching GitHub for bees (by hand) > c (d)', 'Route: superpowers:brainstorming (x) > c (d)', 'Route: code-review medium (x) > c (d)', 'Route: a > c (d)', 'Route: `no skill (by hand) > c (d)', 'Route: brainstorming by hand (not installed) > c (d)', 'Route: /code-review ultra (x) > c (d)', 'Route: light (typo)']) {
+    assert.equal(gate([router, say(text('Starting.\n\n' + real))]).systemMessage, real);
+    assert.equal(gate([router], { args: real }).systemMessage, real);
+  }
+});
+
+test('both lists of preferred skills arrive with the router, so no file has to be read', (t) => {
+  const mine = { 'supply-sergeant/go-tos.md': '| Beekeeping | `bees` | mine |' };
+  const loaded = (files, name) => JSON.parse(run(sandbox(t, files), 'hooks/route-first.js', [], JSON.stringify({ tool_name: 'Skill', tool_use_id: 'now', tool_input: { skill: name }, transcript_path: 'none' })).stdout).hookSpecificOutput;
+  for (const out of [loaded(mine, 'supply-sergeant'), loaded(mine, 'supply-sergeant:supply-sergeant')]) {
+    assert.match(out.additionalContext, /`bees`[\s\S]*systematic-debugging/, 'the user\'s own first');
+    assert.equal(out.permissionDecision, undefined);
+  }
+  assert.match(loaded({}, 'supply-sergeant').additionalContext, /systematic-debugging/);
+  for (const typed of ['/supply-sergeant fix login', '/supply-sergeant:supply-sergeant', '/supply-sergeant\nfix login']) assert.match(hook(sandbox(t, mine), typed), /`bees`[\s\S]*systematic-debugging/, typed);
+  assert.equal(hook(sandbox(t, mine), '/supply-sergeant-two x'), '');
+
+  assert.match(loaded({}, 'supply-sergeant').additionalContext, /None yet/);
+  const unreadable = loaded({ 'supply-sergeant/go-tos.md/x': '' }, 'supply-sergeant').additionalContext;
+  assert.doesNotMatch(unreadable, /None yet/);
+  assert.match(unreadable, /could not be read/);
+  // Claude Code cuts hook text at 10,000 characters: keep the defaults, and say what is missing.
+  const long = loaded({ 'supply-sergeant/go-tos.md': '| Job | `skill` | note |\n'.repeat(900) }, 'supply-sergeant').additionalContext;
+  assert.ok(long.length < 10000, String(long.length));
+  assert.match(long, /rest was left out[\s\S]*systematic-debugging/);
 });
 
 test('hook gives one reminder at a time, in order', (t) => {
   const note = (files) => hook(sandbox(t, files), 'fix login');
   const q = 'supply-sergeant/';
   assert.match(note({}), /first use/);
-  assert.match(note({ [q + 'profile.json']: '\uFEFF{}' }), /survey has not run yet/);
-  assert.match(note({ [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: 0 } }), /weekly/);
-  assert.match(note({ [q + 'profile.json']: { survey: false } }), /plugin and skill check/);
-  const quiet = { [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: later }, [q + 'monthly.json']: { plugins: later } };
+  assert.match(note({ [q + 'profile.json']: {} }), /Preferred skills/, 'set up before there was such a question');
+  const asked = { [q + 'go-tos.md']: '# Mine' };
+  assert.match(note({ ...asked, [q + 'profile.json']: '\uFEFF{}' }), /survey has not run yet/);
+  assert.match(note({ ...asked, [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: 0 } }), /weekly/);
+  assert.match(note({ ...asked, [q + 'profile.json']: { survey: false } }), /plugin and skill check/);
+  const quiet = { ...asked, [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: later }, [q + 'monthly.json']: { plugins: later } };
   assert.doesNotMatch(note(quiet), /due|first use/);
   assert.match(note({ ...quiet, [q + 'profile.json']: { rulesReview: true } }), /CLAUDE\.md review is due/);
 });
@@ -132,6 +188,24 @@ test('overlap check survives odd skills', (t) => {
   const r = run(dir, 'scripts/monthly.js', ['skills']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /3 skills compared/);
+});
+
+test('sessions in temp folders are not counted, on any system', (t) => {
+  const used = (cwd, plugin, age) => ({ type: 'assistant', timestamp: new Date(Date.now() - age * 864e5).toISOString(), cwd, message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: plugin + ':x' } }] } });
+  const temps = { win: 'C:\\Users\\a\\AppData\\Local\\Temp\\app', linux: '/tmp/app', mac: '/private/var/folders/x/T/app', mactmp: '/private/tmp/app', bare: '/tmp' };
+  const files = {
+    'projects/-home-a-tmp-tools/a.jsonl': used('/home/a/tmp/tools', 'real', 25),
+    'projects/-tmp-work-app/a.jsonl': used('/tmp-work/app', 'lookalike', 1),
+    // Started in a real project, then moved to a temp folder: still real work.
+    'projects/-home-a-app/a.jsonl': [used('/home/a/app', 'real', 2), used('/tmp/x', 'moved', 1)].map((x) => JSON.stringify(x)).join('\n'),
+  };
+  for (const [name, cwd] of Object.entries(temps)) files[`projects/${cwd.replace(/[^a-z0-9]/gi, '-')}/a.jsonl`] = used(cwd, name, 1);
+  const names = ['real', 'lookalike', 'moved', ...Object.keys(temps)];
+  const dir = sandbox(t, { ...files, 'settings.json': { enabledPlugins: Object.fromEntries(names.map((n) => [n + '@shop', true])) } });
+  const [unused, use] = run(dir, 'scripts/monthly.js', ['plugins']).stdout.split('USED:\n').slice(-2);
+  assert.match(use, /^- real: 2$/m);
+  for (const name of ['lookalike', 'moved']) assert.match(use, new RegExp(`^- ${name}: 1$`, 'm'));
+  for (const name of Object.keys(temps)) assert.match(unused, new RegExp(`^- ${name}:`, 'm'), name);
 });
 
 test('task searches can be turned off', (t) => {

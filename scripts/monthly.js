@@ -49,6 +49,7 @@ function* records() {
       if (!f.endsWith('.jsonl')) continue;
       const file = path.join(root, project.name, f);
       const text = attempt(() => (fs.statSync(file).mtimeMs < cutoff ? '' : fs.readFileSync(file, 'utf8')), '');
+      let started; // the folder the session began in; a real session may visit a temp folder later
       for (const line of text.split('\n')) {
         let rec;
         try {
@@ -56,13 +57,15 @@ function* records() {
         } catch {
           continue;
         }
+        if (rec && rec.cwd) started ||= rec.cwd;
+        if (started && isTemp(started)) break;
         if (rec && Date.parse(rec.timestamp) >= cutoff) yield rec;
       }
     }
   }
 }
 
-const isTemp = (dir) => /[\\/]AppData[\\/]Local[\\/]Temp[\\/]/i.test(dir);
+const isTemp = (dir) => /[\\/]AppData[\\/]Local[\\/]Temp(?:[\\/]|$)|^(?:\/private)?\/(?:tmp|var\/folders)(?:\/|$)/i.test(dir);
 const home = os.homedir().toLowerCase();
 
 // The repo a linked worktree belongs to. The .git file could come from a stranger's archive, so network

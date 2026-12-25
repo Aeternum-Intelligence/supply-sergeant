@@ -44,7 +44,7 @@ Start a new session and give Claude something to do. The first task sets it up.
 | **Surveys GitHub on first use** | It asks about your work, then looks through public skill and plugin repos with 100 or more stars. You get about 10 picks: some that fit your work, and some you may not know exist. |
 | **Keeps looking** | A weekly scan suggests up to 5 new skills. A monthly check lists plugins you don't use and skills that overlap. |
 | **Checks before installing** | It reads the text files of a repo at one exact version, lists what it could not read, and tells you what could run on your computer. It installs only that version, and only after you say yes. |
-| **Learns your preferences** | Say "use X instead, from now on" and it will. |
+| **Learns your preferences** | On first use it suggests one skill for each job where several you have compete, and saves the ones you approve. Later, say "use X instead, from now on" and it will. |
 
 ## Make it yours
 
@@ -59,7 +59,8 @@ Your choices live in `~/.claude/supply-sergeant/`, outside the plugin, so update
 ## Privacy and safety
 
 - A small hook adds a reminder to each message you send. It reads your message on your computer to skip commands and replies like "yes". It sends nothing anywhere.
-- A second hook runs when Claude loads a skill. It reads the end of the current session's log on your computer to see whether you have been shown the route. If not, it holds that skill back once and asks for it. It sends nothing anywhere.
+- Both hooks can hand Claude your list of preferred skills, so it does not need permission to open the file.
+- A second hook runs when Claude loads a skill. It reads the end of the current session's log on your computer to see whether you have been shown the route. If not, it holds that skill back and asks for it, twice at most. It sends nothing anywhere.
 - The scripts contact GitHub only. Searches contain your keywords, or words about the task, and Claude is told never to use client, company, project or personal names. If `gh` is signed in, survey searches are made as your GitHub account and ask only for public repos.
 - The monthly checks read your Claude Code history on your computer to count which skills were used. The script prints counts and folder paths, not your conversations.
 - The safety check looks for known warning signs, such as code that runs by itself, hidden text, and downloads that run straight away. A clean result is not proof that a skill is safe.
