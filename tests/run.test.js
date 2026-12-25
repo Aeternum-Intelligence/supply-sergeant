@@ -1,0 +1,73 @@
+// Run from the repo root with: node --test
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { clean, manifestKeys, skillHooks } = require('../scripts/github');
+
+const root = path.join(__dirname, '..');
+const sandbox = (t, files = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qm-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [f, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), typeof body === 'string' ? body : JSON.stringify(body));
+  }
+  return dir;
+};
+const run = (dir, script, args = [], input = '') => spawnSync(process.execPath, [path.join(root, script), ...args], { input, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: dir } });
+const hook = (dir, prompt) => run(dir, 'hooks/remind.js', [], JSON.stringify({ prompt })).stdout;
+const later = Date.now() + 1e9;
+
+test('hook stays quiet for commands, short replies and bad input', (t) => {
+  const dir = sandbox(t);
+  for (const p of ['/qa', '!ls', 'yes', 'ok go ahead', '<task-notification>x']) assert.equal(hook(dir, p), '');
+  const bad = run(dir, 'hooks/remind.js', [], 'not json');
+  assert.equal(bad.stdout + bad.status, '0');
+});
+
+test('hook gives one reminder at a time, in order', (t) => {
+  const note = (files) => hook(sandbox(t, files), 'fix login');
+  const q = 'quartermaster/';
+  assert.match(note({}), /first use/);
+  assert.match(note({ [q + 'profile.json']: '\uFEFF{}' }), /survey has not run yet/);
+  assert.match(note({ [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: 0 } }), /weekly/);
+  assert.match(note({ [q + 'profile.json']: { survey: false } }), /plugin and skill check/);
+  const quiet = { [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: later }, [q + 'monthly.json']: { plugins: later } };
+  assert.doesNotMatch(note(quiet), /due|first use/);
+  assert.match(note({ ...quiet, [q + 'profile.json']: { rulesReview: true } }), /CLAUDE\.md review is due/);
+});
+
+test('hooks cannot hide behind odd spelling', () => {
+  for (const head of ['hooks:', '"hooks":', "'hooks' :", '{hooks: {}}', '"h\\u006foks":', '? hooks']) assert.ok(skillHooks(`---\nname: a\n${head}\n---\nbody`), head);
+  assert.ok(!skillHooks('---\nname: a\ndescription: about hooks\n---\nhooks: in the body'));
+  assert.ok(manifestKeys('{"h\\u006foks": {}}').hooks);
+  assert.ok(manifestKeys('{"plugins":[{"name":"a","mcpServers":{}}]}').servers);
+  assert.equal(manifestKeys('{bad'), null);
+});
+
+test('text from strangers is cleaned', (t) => {
+  assert.equal(clean('a\u001b[31mb\u202Ec`d\u{E0041}', 50), 'a [31mb c d');
+  const dir = sandbox(t, {
+    'plugins/known_marketplaces.json': { shop: { installLocation: '' } },
+  });
+  fs.mkdirSync(path.join(dir, 'shop', '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugins/known_marketplaces.json'), JSON.stringify({ shop: { installLocation: path.join(dir, 'shop') } }));
+  fs.writeFileSync(path.join(dir, 'shop/.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ name: 'good', description: 'bees \u001b[2J\u202Ex' }, { name: 'x; rm -rf ~', description: 'bees' }] }));
+  const out = run(dir, 'scripts/search-catalogs.js', ['bees']).stdout;
+  assert.match(out, /good@shop/);
+  assert.doesNotMatch(out, /rm -rf|\u001b|\u202E/);
+});
+
+test('checker refuses unsafe input before going online', (t) => {
+  const dir = sandbox(t);
+  for (const a of [['--upload-pack=x/y'], ['a/../b'], ['a/b', '--sha', 'main'], ['a/b', '--copy', 'x']]) assert.equal(run(dir, 'scripts/vet.js', a).status, 1, a.join(' '));
+});
+
+test('first survey needs a profile', (t) => {
+  const r = run(sandbox(t), 'scripts/discover.js');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /first-run\.md/);
+});

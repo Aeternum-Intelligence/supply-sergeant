@@ -1,6 +1,6 @@
 # Go-to skills
 
-Defaults for everyone. Personal choices go in `local/go-tos.md`, which wins over this file. The always-on set lives in SKILL.md.
+Defaults for everyone. The user's own choices go in `DATA/go-tos.md`, which wins over this file. Skip a row when its skill is not installed. The always-on set lives in SKILL.md.
 
 | Task | Go-to | Notes |
 |---|---|---|

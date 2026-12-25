@@ -3,7 +3,7 @@
 // Usage: node scan-github.js [--force]     search now if due (or forced)
 //        node scan-github.js --reported    mark the last list as shown to the user
 //        node scan-github.js --find <keyword> [keyword...]   skills for one job, any age; up to 4 keywords
-// Writes scan/state.json and scan/latest.md (this run's list).
+// Writes state.json and latest.md in the data folder (this run's list).
 const fs = require('fs');
 const path = require('path');
 const { get, inspect, describe } = require('./github');
@@ -17,9 +17,9 @@ const MAX_LISTED = 25;
 const PER_AREA = 4; // so one busy topic does not fill the list
 const RECHECK_DAYS = 60; // look again at repos that held no skill
 const GENERAL = ['topic:claude-code-plugin', 'topic:claude-skills', 'topic:agent-skills', 'claude skill in:name,description'];
-// Your areas come from the first 6 keywords in local/profile.json. GENERAL plus areas must stay at
+// Your areas come from the first 6 keywords in profile.json. GENERAL plus areas must stay at
 // 10 or fewer: GitHub allows 10 searches a minute without a login. They are sent to GitHub.
-const AREAS = (readJson(path.join(__dirname, '..', 'local', 'profile.json'), {}).keywords || []).slice(0, 6);
+const AREAS = (readJson(path.join(dir, 'profile.json'), {}).keywords || []).slice(0, 6);
 
 if (process.argv.includes('--reported')) {
   update({ unreported: false });

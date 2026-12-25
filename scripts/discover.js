@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // First-run survey: every public skill or plugin repo on GitHub with 100+ stars, sorted by type of work.
 // Installs nothing. Uses the signed-in `gh` tool when there is one (its login is never read here).
-// Usage: node discover.js             run the survey; needs local/profile.json
+// Usage: node discover.js             run the survey; needs profile.json
 //        node discover.js --reported  mark the results as shown
-// Writes scan/discover.md (full list) and scan/discover-top.md (shortlist, also printed).
+// Writes discover.md (full list) and discover-top.md (shortlist, also printed).
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const { execFile } = require('child_process');
 const { clean, get, inspect, describe } = require('./github');
+const { config } = require('./paths');
 const { dir: scanDir, load, update, readJson } = require('./state');
 
 const HOUR = 60 * 60 * 1000;
@@ -34,7 +34,6 @@ const TYPES = [
   ['Building AI agents', /agent|\bllm|\bmcp\b|prompt|\brag\b/],
 ].map(([type, re]) => [type, new RegExp(`(?<![a-z0-9])(?:${re.source})`)]); // whole-word starts only: "unity" is not "community"
 
-const root = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const gh = (args) =>
@@ -90,8 +89,8 @@ async function collect(ask, pause) {
 }
 
 async function main() {
-  const profile = readJson(path.join(root, 'local', 'profile.json'), null);
-  if (!profile) throw new Error('No local/profile.json yet. Follow "First run" in SKILL.md.');
+  const profile = readJson(path.join(scanDir, 'profile.json'), null);
+  if (!profile) throw new Error('No profile.json yet. Follow reference/first-run.md.');
   // If this run is killed it is due again in an hour. The weekly scan waits, as both share GitHub's limits.
   const before = load();
   update({ discoverAfter: Date.now() + HOUR, nextScan: Math.max(before.nextScan, Date.now() + HOUR) });
@@ -105,7 +104,7 @@ async function main() {
   }
 
   const installed = new Set(
-    Object.values(readJson(path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json'), {}))
+    Object.values(readJson(path.join(config, 'plugins', 'known_marketplaces.json'), {}))
       .map((m) => (m.source && (m.source.repo || String(m.source.url || '').replace(/^https:\/\/github\.com\/|\.git$/g, ''))) || '')
       .map((n) => n.toLowerCase())
   );

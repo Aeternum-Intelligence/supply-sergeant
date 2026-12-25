@@ -20,6 +20,29 @@ async function get(url, retry = true) {
   return res.json();
 }
 
+// What a plugin.json or marketplace.json sets up. Parsed, not searched, because JSON can spell "hooks" with escapes.
+// null means it could not be read.
+function manifestKeys(text) {
+  try {
+    const top = JSON.parse(String(text).replace(/^\uFEFF/, ''));
+    const parts = [top, ...(Array.isArray(top.plugins) ? top.plugins : [])].filter((p) => p && typeof p === 'object');
+    return {
+      hooks: parts.some((p) => 'hooks' in p),
+      servers: parts.some((p) => 'mcpServers' in p || 'lspServers' in p),
+      outside: parts.map((p) => p.source).filter((x) => x && typeof x === 'object'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Errs towards yes: any spelling of a top-level hooks key, or a header too odd to read plainly.
+function skillHooks(text) {
+  const head = (text.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---/) || [])[1];
+  if (head === undefined) return /^\uFEFF?---/.test(text);
+  return /^\s*["']?hooks["']?\s*:/im.test(head) || /^\s*[{?]/m.test(head) || /^\s*"[^"]*\\[^"]*"\s*:/m.test(head) || /^\s*<<\s*:/m.test(head);
+}
+
 // Look inside the repo: does it hold a skill or plugin, and what could run on this machine?
 // Returns null when it holds neither.
 // `fetchJson` lets discover.js use the signed-in gh tool instead.
@@ -42,13 +65,12 @@ async function inspect(repo, fetchJson = get) {
   const skillFiles = files.filter((f) => /(^|\/)SKILL\.md$/i.test(f));
   const manifestTexts = await Promise.all(manifests.slice(0, 6).map(read));
   const skillTexts = await Promise.all(skillFiles.slice(0, 6).map(read));
-  const declared = manifestTexts.join('\n');
-  const skillHooks = skillTexts.some((t) => t && /^hooks\s*:/m.test((t.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || ''));
-  const unread = manifests.length > 6 || manifestTexts.includes(null);
+  const declared = manifestTexts.map(manifestKeys);
+  const unread = manifests.length > 6 || declared.includes(null);
   const unreadSkills = skillFiles.length - skillTexts.filter((t) => t !== null).length;
   const risks = [];
-  if (count(/(^|\/)hooks\/[^/]*\.json$/) || /"hooks"\s*:/.test(declared) || skillHooks) risks.push('HOOKS (run automatically)');
-  if (count(/(^|\/)\.?mcp\.json$/) || /"mcpServers"\s*:/.test(declared)) risks.push('MCP SERVER');
+  if (count(/(^|\/)hooks\/[^/]*\.json$/) || declared.some((d) => d && d.hooks) || skillTexts.some((t) => t && skillHooks(t))) risks.push('HOOKS (run automatically)');
+  if (count(/(^|\/)\.?mcp\.json$/) || declared.some((d) => d && d.servers)) risks.push('MCP SERVER');
   const code = count(/\.(sh|bash|zsh|ps1|psm1|bat|cmd|vbs|py|pyw|rb|pl|php|lua|go|rs|js|mjs|cjs|jsx|ts|mts|tsx)$/i);
   if (code) risks.push(`${code} code files`);
   const binaries = count(/\.(exe|dll|msi|scr|com|so|dylib|node|wasm|whl|jar|zip|7z|rar|gz|tgz|xz|bz2)$/i);
@@ -68,4 +90,4 @@ function describe({ r, info }) {
   ];
 }
 
-module.exports = { clean, get, inspect, describe };
+module.exports = { clean, manifestKeys, skillHooks, get, inspect, describe };
