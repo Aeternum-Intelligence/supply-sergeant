@@ -20,7 +20,7 @@ Route: brainstorming (scope is clear) > systematic-debugging (cause first) > cod
 ## Install
 
 ```
-/plugin marketplace add OWNER/quartermaster
+/plugin marketplace add Aeternum-Intelligence/quartermaster
 /plugin install quartermaster@quartermaster
 ```
 
