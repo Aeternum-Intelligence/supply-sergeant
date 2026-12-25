@@ -73,4 +73,4 @@ Then delete `~/.claude/quartermaster/` if you don't want to keep your choices.
 
 ## Licence
 
-[MIT](LICENSE). Made by Aeternum Intelligence.
+[MIT](LICENSE). Made by Aeternum Intelligence. Maintained by [@Akash-AET](https://github.com/Akash-AET).
