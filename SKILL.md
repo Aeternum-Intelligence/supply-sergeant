@@ -1,13 +1,13 @@
 ---
-name: quartermaster
+name: supply-sergeant
 description: Use when starting any non-trivial task (build, fix, design, write, review, research, analyse, deploy), when several installed skills overlap, when no installed skill seems to fit, or when asked which skill or plugin to use or whether a skill exists for something.
 ---
 
-# Quartermaster
+# Supply Sergeant
 
 Pick the smallest set of skills that does the task well, show the route, then follow it.
 
-`S` means `node "${CLAUDE_SKILL_DIR}/scripts"`, here and in the reference files: `S/vet.js x` is `node "${CLAUDE_SKILL_DIR}/scripts/vet.js" x`. The user's own choices live in `~/.claude/quartermaster/`, written `DATA`. If the `CLAUDE_CONFIG_DIR` environment variable is set, that folder replaces `~/.claude` everywhere in these files.
+`S` means `node "${CLAUDE_SKILL_DIR}/scripts"`, here and in the reference files: `S/vet.js x` is `node "${CLAUDE_SKILL_DIR}/scripts/vet.js" x`. The user's own choices live in `~/.claude/supply-sergeant/`, written `DATA`. If the `CLAUDE_CONFIG_DIR` environment variable is set, that folder replaces `~/.claude` everywhere in these files.
 
 Route every request for work, including small ones and ones where the right skill looks obvious: the route also adds review and verification, and shows the user the plan. Answer directly, with no route, when the message is a factual question, small talk, or a follow-up inside a task that already has a route. Subagents given a specific job do that job without routing.
 

@@ -30,7 +30,7 @@ test('hook stays quiet for commands, short replies and bad input', (t) => {
 
 test('hook gives one reminder at a time, in order', (t) => {
   const note = (files) => hook(sandbox(t, files), 'fix login');
-  const q = 'quartermaster/';
+  const q = 'supply-sergeant/';
   assert.match(note({}), /first use/);
   assert.match(note({ [q + 'profile.json']: '\uFEFF{}' }), /survey has not run yet/);
   assert.match(note({ [q + 'profile.json']: {}, [q + 'state.json']: { discovered: 1, nextScan: 0 } }), /weekly/);
@@ -97,5 +97,5 @@ test('overlap check survives odd skills', (t) => {
 });
 
 test('task searches can be turned off', (t) => {
-  assert.match(run(sandbox(t, { 'quartermaster/profile.json': { searchForTasks: false } }), 'scripts/scan-github.js', ['--find', 'bees']).stdout, /turned off/);
+  assert.match(run(sandbox(t, { 'supply-sergeant/profile.json': { searchForTasks: false } }), 'scripts/scan-github.js', ['--find', 'bees']).stdout, /turned off/);
 });

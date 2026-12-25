@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Quartermaster. Hands Claude the right skill for each job." width="100%">
+  <img src="assets/banner.svg" alt="Supply Sergeant. Hands Claude the right skill for each job." width="100%">
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
   <a href="#privacy-and-safety">Privacy and safety</a>
 </p>
 
-If you have a lot of skills installed, Claude often overlooks them or picks the wrong one of several that overlap. Quartermaster makes it choose on purpose, tell you what it chose, and look for something better when nothing you have fits.
+If you have a lot of skills installed, Claude often overlooks them or picks the wrong one of several that overlap. Supply Sergeant makes it choose on purpose, tell you what it chose, and look for something better when nothing you have fits.
 
 <p align="center">
   <img src="assets/route.svg" alt="Example. You ask Claude to fix a flaky login test and get it ready to push. The route is brainstorming, systematic-debugging, code-review, then verification-before-completion. Git push needs your yes." width="100%">
@@ -23,8 +23,8 @@ In your terminal, the route is a single line:
 ## Install
 
 ```
-/plugin marketplace add Aeternum-Intelligence/quartermaster
-/plugin install quartermaster@quartermaster
+/plugin marketplace add Aeternum-Intelligence/supply-sergeant
+/plugin install supply-sergeant@supply-sergeant
 ```
 
 Start a new session and give Claude something to do. The first task sets it up.
@@ -48,7 +48,7 @@ Start a new session and give Claude something to do. The first task sets it up.
 
 ## Make it yours
 
-Your choices live in `~/.claude/quartermaster/`, outside the plugin, so updates never overwrite them.
+Your choices live in `~/.claude/supply-sergeant/`, outside the plugin, so updates never overwrite them.
 
 | File | What it holds |
 |---|---|
@@ -66,10 +66,21 @@ Your choices live in `~/.claude/quartermaster/`, outside the plugin, so updates 
 ## Remove
 
 ```
-/plugin uninstall quartermaster@quartermaster
+/plugin uninstall supply-sergeant@supply-sergeant
 ```
 
-Then delete `~/.claude/quartermaster/` if you don't want to keep your choices.
+Then delete `~/.claude/supply-sergeant/` if you don't want to keep your choices.
+
+## Upgrading from Quartermaster
+
+This plugin was called Quartermaster until version 1.1.0. Remove the old one first, or both will run:
+
+```
+/plugin uninstall quartermaster@quartermaster
+/plugin marketplace remove quartermaster
+```
+
+To keep your choices, rename the folder `~/.claude/quartermaster/` to `~/.claude/supply-sergeant/` before you install the new one.
 
 ## Licence
 

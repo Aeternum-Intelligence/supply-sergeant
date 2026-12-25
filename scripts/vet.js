@@ -119,7 +119,7 @@ function install() {
   for (const [file, body] of bodies)
     if (body.subarray(0, 40).toString().startsWith('version https://git-lfs')) fail(`"${clean(file, 100)}" is stored elsewhere (Git LFS), so it can't be checked. Nothing was changed.`);
   // Built beside the target and renamed, so a failure never leaves half a skill.
-  const part = path.join(config, `quartermaster-install-${process.pid}`);
+  const part = path.join(config, `supply-sergeant-install-${process.pid}`);
   try {
     for (const f of inside) {
       const to = path.join(part, ...rel(f).split('/'));

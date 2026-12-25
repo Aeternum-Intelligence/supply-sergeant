@@ -1,6 +1,6 @@
 {
-  "name": "quartermaster",
+  "name": "supply-sergeant",
   "description": "Picks the right skills for every task, shows the route, and finds new ones on GitHub when nothing installed fits.",
   "owner": { "name": "Aeternum Intelligence" },
-  "plugins": [{ "name": "quartermaster", "source": "./", "description": "Picks the right skills for every task, shows the route, and finds new ones on GitHub when nothing installed fits." }]
+  "plugins": [{ "name": "supply-sergeant", "source": "./", "description": "Picks the right skills for every task, shows the route, and finds new ones on GitHub when nothing installed fits." }]
 }

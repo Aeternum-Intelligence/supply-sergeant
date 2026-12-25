@@ -3,4 +3,4 @@ const path = require('path');
 const os = require('os');
 
 const config = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-module.exports = { config, data: path.join(config, 'quartermaster') };
+module.exports = { config, data: path.join(config, 'supply-sergeant') };

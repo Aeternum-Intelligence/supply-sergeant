@@ -1,6 +1,6 @@
 {
-  "name": "quartermaster",
-  "version": "1.0.1",
+  "name": "supply-sergeant",
+  "version": "1.1.0",
   "description": "Picks the right skills for every task, shows the route, and finds new ones on GitHub when nothing installed fits.",
   "author": { "name": "Aeternum Intelligence" },
   "license": "MIT",

@@ -1,4 +1,4 @@
-// UserPromptSubmit hook: reminds Claude to route real tasks through quartermaster.
+// UserPromptSubmit hook: reminds Claude to route real tasks through supply-sergeant.
 // Must never block a prompt, so every failure exits 0 with no output.
 const ACK = /^(?:(?:y|yes|yep|yeah|no|nope|ok|okay|sure|thanks|thank|you|go|on|ahead|continue|proceed|do|it|please|good|great|perfect|done|stop|approved)[\s,.!]*)+$/i;
 
@@ -21,12 +21,12 @@ function scanNote() {
   try {
     state = JSON.parse(fs.readFileSync(scanState, 'utf8'));
   } catch {} // never scanned
-  if (state.discoverUnreported) return ' The first-run GitHub survey finished but was never shown: do steps 4 and 5 of reference/first-run.md in quartermaster.';
+  if (state.discoverUnreported) return ' The first-run GitHub survey finished but was never shown: do steps 4 and 5 of reference/first-run.md in supply-sergeant.';
   const profile = readProfile();
-  if (!profile) return ' This is the first use of the router on this computer: when routing, follow reference/first-run.md in quartermaster.';
-  if (!state.discovered && profile.survey !== false && Date.now() >= (state.discoverAfter || 0)) return ' The first-run GitHub survey has not run yet: when routing, follow reference/first-run.md in quartermaster from step 3.';
-  if (state.unreported) return ' A GitHub skill scan finished but was never shown: do step 2 onward of reference/weekly.md in quartermaster.';
-  if (profile.survey !== false && Date.now() >= (state.nextScan || 0)) return ' The weekly GitHub skill scan is due: when routing, follow reference/weekly.md in quartermaster.';
+  if (!profile) return ' This is the first use of the router on this computer: when routing, follow reference/first-run.md in supply-sergeant.';
+  if (!state.discovered && profile.survey !== false && Date.now() >= (state.discoverAfter || 0)) return ' The first-run GitHub survey has not run yet: when routing, follow reference/first-run.md in supply-sergeant from step 3.';
+  if (state.unreported) return ' A GitHub skill scan finished but was never shown: do step 2 onward of reference/weekly.md in supply-sergeant.';
+  if (profile.survey !== false && Date.now() >= (state.nextScan || 0)) return ' The weekly GitHub skill scan is due: when routing, follow reference/weekly.md in supply-sergeant.';
   return monthlyNote(profile);
 }
 
@@ -36,8 +36,8 @@ function monthlyNote(profile) {
   try {
     due = JSON.parse(fs.readFileSync(monthlyState, 'utf8'));
   } catch {} // never run
-  if (profile.rulesReview && Date.now() >= (due.rules || 0)) return ' The monthly CLAUDE.md review is due: after the task, follow reference/monthly.md in quartermaster.';
-  if (Date.now() >= (due.plugins || 0)) return ' The monthly plugin and skill check is due: after the task, follow reference/monthly.md in quartermaster.';
+  if (profile.rulesReview && Date.now() >= (due.rules || 0)) return ' The monthly CLAUDE.md review is due: after the task, follow reference/monthly.md in supply-sergeant.';
+  if (Date.now() >= (due.plugins || 0)) return ' The monthly plugin and skill check is due: after the task, follow reference/monthly.md in supply-sergeant.';
   return '';
 }
 
@@ -49,7 +49,7 @@ process.stdin.on('end', () => {
     if (!prompt || /^(?:[/!]|<task-notification)/.test(prompt) || ACK.test(prompt)) return;
     process.stdout.write(
       'If this prompt asks for work (build, fix, change, review, write, research, set up, find a skill), even small work: ' +
-        'invoke the quartermaster skill before any other skill, tool or answer, then print its one-line route as a message. ' +
+        'invoke the supply-sergeant skill before any other skill, tool or answer, then print its one-line route as a message. ' +
         'If it only asks a factual question, or continues a task that already has a route, ignore this.' +
         scanNote()
     );
