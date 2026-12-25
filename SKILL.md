@@ -22,13 +22,13 @@ Route every request for work, including small ones and ones where the right skil
 
    Use one skill per job. If two still compete, read both `SKILL.md` files, then choose. Use only names in this session's skill list.
 3. **Add the always-on set** below.
-4. **Print the route line** as a message of its own, right after reading `go-tos.md` and before loading the next skill or opening project files. Then start without waiting.
-5. **Follow it.** Load one skill at a time, when its step starts. A step covers planning as well as doing: load the design skill before proposing a design, the debugging skill before proposing a cause. If the task changes type, print a new route line.
+4. **Show the route line** right after reading `go-tos.md`, before opening project files: load the next skill with the line as the last line of its arguments. A hook shows it to the user and takes it out before the skill reads its arguments. Text written between tool calls often does not reach them, so a message alone is not enough. If no skill comes next, write it as a message. Then start without waiting.
+5. **Follow it.** Load one skill at a time, when its step starts. A step covers planning as well as doing: load the design skill before proposing a design, the debugging skill before proposing a cause. If the task changes type, show a new route line the same way.
 6. **Close with it.** The final report ends with a `Route used:` line naming the skills that actually ran, and any planned one that was skipped with the reason.
 
 ## Route format
 
-One line, skills in running order, a few words of purpose each. Long text between tool calls may not reach the user, so keep it to this line:
+One line, skills in running order, a few words of purpose each. Keep it to this line:
 
 `Route: <skill> (<why>) > <skill> (<why>) > ... | Stops for you: <action needing approval>`
 
@@ -42,7 +42,7 @@ Example, for "fix the flaky login test and push":
 
 Use it when the user has said exactly what to change and it is only wording, a typo, a comment, formatting, or one value they gave you. Anything that changes program logic, or needs a choice, takes the full route.
 
-Skip `go-tos.md`, brainstorming and `code-review`. Print `Route: light (<the edit>) > verification-before-completion (proof)`, make the edit, then load `superpowers:verification-before-completion`. If it turns out bigger, print a full route and switch.
+Skip `go-tos.md`, brainstorming and `code-review`. Make the edit, then load `superpowers:verification-before-completion` with `Route: light (<the edit>) > verification-before-completion (proof)` as the last line of its arguments. If it turns out bigger, show a full route and switch.
 
 ## Always-on set (full route)
 

@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { clean, manifestKeys, skillHooks } = require('../scripts/github');
+const { clean, manifestKeys, skillHooks, rank } = require('../scripts/github');
 
 const root = path.join(__dirname, '..');
 const sandbox = (t, files = {}) => {
@@ -26,6 +26,44 @@ test('hook stays quiet for commands, short replies and bad input', (t) => {
   for (const p of ['/qa', '!ls', 'yes', 'ok go ahead', '<task-notification>x']) assert.equal(hook(dir, p), '');
   const bad = run(dir, 'hooks/remind.js', [], 'not json');
   assert.equal(bad.stdout + bad.status, '0');
+});
+
+test('the route reaches the user, and the next skill waits once for it', (t) => {
+  const say = (...content) => JSON.stringify({ type: 'assistant', message: { content } });
+  const skill = (name, args, id = 'old') => ({ type: 'tool_use', id, name: 'Skill', input: { skill: name, args } });
+  const text = (words) => ({ type: 'text', text: words });
+  const next = 'superpowers:brainstorming';
+  const gate = (lines, { name = next, args = '', ...extra } = {}) => {
+    const dir = sandbox(t, { 'log.jsonl': lines.join('\n') + '\n' });
+    const input = { tool_name: 'Skill', tool_use_id: 'now', tool_input: { skill: name, args }, transcript_path: path.join(dir, 'log.jsonl'), ...extra };
+    const out = run(dir, 'hooks/route-first.js', [], JSON.stringify(input)).stdout;
+    return out ? JSON.parse(out) : null;
+  };
+  const router = say(skill('supply-sergeant:supply-sergeant'));
+  const held = (out) => out.hookSpecificOutput.permissionDecision === 'deny';
+  const route = 'Route: a (b) > c (d) | Stops for you: push';
+
+  assert.ok(held(gate([router])));
+  assert.ok(held(gate([say(skill('supply-sergeant'))])));
+  assert.ok(held(gate([router, say(skill(next, '', 'now'))])), 'the call being judged may already be in the log');
+  assert.ok(held(gate([say(text(route)), router])), 'an earlier route does not count');
+  assert.equal(gate([router, say(skill(next))]), null, 'only once');
+  assert.equal(gate([say(text('no router here'))]), null);
+  assert.equal(gate([router], { name: 'supply-sergeant' }), null);
+  assert.equal(gate([router], { agent_id: 'x' }), null, 'subagents do not route');
+
+  // In the arguments: shown, and taken out before the skill reads them.
+  for (const line of [route, '`' + route + '`', '**Route:** a (b) > c (d) | Stops for you: push', 'medium ' + route]) {
+    const out = gate([router], { args: 'medium\n' + line });
+    assert.equal(out.systemMessage, route, line);
+    assert.equal(out.hookSpecificOutput.updatedInput.args.replace(/\s+/g, ' ').trim(), line.startsWith('medium') ? 'medium medium' : 'medium');
+    assert.equal(out.hookSpecificOutput.updatedInput.skill, next);
+  }
+  assert.ok(held(gate([router], { args: 'Route: /api/users returns 500' })), 'not a plan');
+  // Written as text, which may not have been displayed: shown, once.
+  assert.equal(gate([router, say(text('`' + route + '`'))]).systemMessage, route);
+  assert.equal(gate([router, say(text(route)), say(skill(next))]), null);
+  assert.equal(run(sandbox(t), 'hooks/route-first.js', [], 'not json').stdout, '');
 });
 
 test('hook gives one reminder at a time, in order', (t) => {
@@ -98,4 +136,26 @@ test('overlap check survives odd skills', (t) => {
 
 test('task searches can be turned off', (t) => {
   assert.match(run(sandbox(t, { 'supply-sergeant/profile.json': { searchForTasks: false } }), 'scripts/scan-github.js', ['--find', 'bees']).stdout, /turned off/);
+});
+
+test('search ranks a small repo named for the job above a famous one that only mentions it', () => {
+  const repo = (full_name, stargazers_count, description, topics = []) => ({ full_name, name: full_name.split('/')[1], stargazers_count, description, topics });
+  const order = (keywords, repos) => rank(repos, keywords).map((r) => r.full_name);
+  assert.deepEqual(
+    order(['kubernetes'], [repo('big/drawio-skill', 11000, 'Diagrams for Claude, including kubernetes'), repo('big/kubesphere', 17000, 'kubernetes platform'), repo('small/kubernetes-skill', 500, 'Agent skill')]),
+    ['small/kubernetes-skill', 'big/drawio-skill', 'big/kubesphere']
+  );
+  // Every keyword counts, wherever it is found; part of a word is not a match.
+  assert.deepEqual(
+    order(['translation', 'arabic'], [repo('big/books', 9000, 'translation plugin'), repo('small/writer', 20, 'Claude skill for arabic translation')]),
+    ['small/writer', 'big/books']
+  );
+  // Whole words, give or take a plural.
+  assert.deepEqual(order(['go'], [repo('big/google-ads-skill', 900, 'a skill'), repo('small/go-skill', 5, 'a skill')]), ['small/go-skill', 'big/google-ads-skill']);
+  assert.deepEqual(rank([repo('a/diagram-skill', 1, '')], ['diagrams'])[0].why, ['diagrams']);
+  assert.deepEqual(rank([repo('a/fanyi', 1, '中文翻译技能')], ['翻译'])[0].why, ['翻译']);
+  // GitHub found it for this word, so that counts even when we cannot see why.
+  assert.deepEqual(rank([{ ...repo('a/k8sgpt', 1, 'a skill'), why: ['kubernetes'] }], ['kubernetes'])[0].why, ['kubernetes']);
+  // A real skill beats an ordinary project with the word in its name.
+  assert.deepEqual(order(['kubernetes'], [repo('a/kubernetes-dashboard', 5000, 'monitoring'), repo('b/devops-skill', 900, 'Claude skill for kubernetes')]), ['b/devops-skill', 'a/kubernetes-dashboard']);
 });

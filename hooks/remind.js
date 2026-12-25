@@ -49,7 +49,7 @@ process.stdin.on('end', () => {
     if (!prompt || /^(?:[/!]|<task-notification)/.test(prompt) || ACK.test(prompt)) return;
     process.stdout.write(
       'If this prompt asks for work (build, fix, change, review, write, research, set up, find a skill), even small work: ' +
-        'invoke the supply-sergeant skill before any other skill, tool or answer, then print its one-line route as a message. ' +
+        'invoke the supply-sergeant skill before any other skill, tool or answer, then show its one-line route the way it says. ' +
         'If it only asks a factual question, or continues a task that already has a route, ignore this.' +
         scanNote()
     );

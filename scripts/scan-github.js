@@ -6,7 +6,7 @@
 // Writes state.json and latest.md in the data folder (this run's list).
 const fs = require('fs');
 const path = require('path');
-const { get, inspect, describe } = require('./github');
+const { get, inspect, describe, rank } = require('./github');
 const { dir, load, update, readJson } = require('./state');
 
 const HOUR = 60 * 60 * 1000;
@@ -45,27 +45,24 @@ async function find(keywords) {
   const found = new Map();
   const errors = [];
   let searches = 0;
+  // All the words together first: a repo that fits the whole job is often too small to show up for one word.
+  const all = keywords.join(' ');
+  const queries = [`claude ${all} in:name,description,topics`, `${all} skill in:name,description,topics`].map((q) => ({ q, why: keywords }));
   for (const k of keywords) {
-    for (const q of [`claude ${k} in:name,description,topics`, `${k} topic:agent-skills`]) {
-      searches++;
-      try {
-        const { items } = await get(`/search/repositories?sort=stars&per_page=30&q=${encodeURIComponent(q)}`);
-        for (const r of items) {
-          if (r.archived || r.fork) continue;
-          if (!found.has(r.full_name)) found.set(r.full_name, { ...r, why: new Set() });
-          found.get(r.full_name).why.add(k);
-        }
-      } catch (err) {
-        errors.push(err.message);
-      }
+    if (keywords.length > 1) queries.push({ q: `claude ${k} in:name,description,topics`, why: [k] });
+    queries.push({ q: `${k} topic:agent-skills`, why: [k] });
+  }
+  for (const { q, why } of queries) {
+    searches++;
+    try {
+      const { items } = await get(`/search/repositories?sort=stars&per_page=30&q=${encodeURIComponent(q)}`);
+      for (const r of items) if (!r.archived && !r.fork) found.set(r.full_name, { ...r, why: [...((found.get(r.full_name) || {}).why || []), ...why] });
+    } catch (err) {
+      errors.push(err.message);
     }
   }
   if (errors.length === searches) throw new Error(`Every search failed, so this is not a "no match". First error: ${errors[0]}`);
-  // Repos matching more of the keywords first, then ones that call themselves a skill or plugin, then by stars.
-  const saysSkill = (r) => /skill|plugin/i.test([r.name, r.description, ...(r.topics || [])].join(' '));
-  const pool = [...found.values()]
-    .sort((a, b) => b.why.size - a.why.size || saysSkill(b) - saysSkill(a) || b.stargazers_count - a.stargazers_count)
-    .slice(0, 12);
+  const pool = rank([...found.values()], keywords).slice(0, 12);
   let failed = 0;
   const checked = await Promise.all(
     pool.map(async (r) => {

@@ -59,6 +59,7 @@ Your choices live in `~/.claude/supply-sergeant/`, outside the plugin, so update
 ## Privacy and safety
 
 - A small hook adds a reminder to each message you send. It reads your message on your computer to skip commands and replies like "yes". It sends nothing anywhere.
+- A second hook runs when Claude loads a skill. It reads the end of the current session's log on your computer to see whether you have been shown the route. If not, it holds that skill back once and asks for it. It sends nothing anywhere.
 - The scripts contact GitHub only. Searches contain your keywords, or words about the task, and Claude is told never to use client, company, project or personal names. If `gh` is signed in, survey searches are made as your GitHub account and ask only for public repos.
 - The monthly checks read your Claude Code history on your computer to count which skills were used. The script prints counts and folder paths, not your conversations.
 - The safety check looks for known warning signs, such as code that runs by itself, hidden text, and downloads that run straight away. A clean result is not proof that a skill is safe.

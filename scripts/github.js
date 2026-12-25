@@ -86,6 +86,28 @@ async function inspect(repo, fetchJson = get) {
   return { skills, market, risks };
 }
 
+// Which keywords this text mentions: whole words, give or take a plural. Scripts written without spaces match anywhere.
+const matches = (text, keywords) =>
+  keywords.filter((k) => {
+    const word = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u.test(k)) return text.includes(k);
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/(?<=\w{3})s$/, '')}(s|es)?($|[^\\p{L}\\p{N}])`, 'iu').test(text);
+  });
+const about = (r) => [r.name, r.description, ...(r.topics || [])].join(' ');
+
+// Best fit for a job first. Stars only break ties: famous repos mention everything.
+// `why` on a repo lists the keywords GitHub returned it for, which count too.
+function rank(repos, keywords) {
+  return repos
+    .map((r) => {
+      const seen = matches(about(r), keywords);
+      const why = keywords.filter((k) => seen.includes(k) || (r.why || []).includes(k));
+      return { r: { ...r, why }, s: [why.length, /skill|plugin/i.test(about(r)) ? 1 : 0, matches(r.name, keywords).length, r.stargazers_count] };
+    })
+    .sort((a, b) => b.s.map((v, i) => v - a.s[i]).find((d) => d) || 0)
+    .map(({ r }) => r);
+}
+
 function describe({ r, info }) {
   return [
     `\n## ${r.full_name}`,
@@ -96,4 +118,4 @@ function describe({ r, info }) {
   ];
 }
 
-module.exports = { clean, manifestKeys, skillHooks, get, inspect, describe };
+module.exports = { clean, manifestKeys, skillHooks, get, inspect, describe, rank };
