@@ -101,7 +101,7 @@ function foldersFor(cwd) {
 
 function plugins() {
   setDue('plugins', Date.now() + DAY);
-  const uses = {};
+  const uses = Object.create(null);
   const cwds = new Set();
   const add = (name) => name && (uses[name] = (uses[name] || 0) + 1);
   // "legal:brief" is from legal; "plugin_small-business_shopify:x" is from small-business.
@@ -191,7 +191,7 @@ function plugins() {
 
 // Skills whose descriptions say much the same thing. Word overlap only: Claude judges what is a real duplicate.
 function skills() {
-  const uses = {};
+  const uses = Object.create(null);
   let first = Date.now();
   for (const rec of records()) {
     first = Math.min(first, Date.parse(rec.timestamp));
@@ -219,13 +219,13 @@ function skills() {
       const head = (text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
       if (!head) continue;
       const about = ((head.match(/^description:\s*([\s\S]*?)(?=\r?\n[\w-]+:|$(?![\s\S]))/m) || [])[1] || '').replace(/^[>|][-+]?\s*/, '');
-      const words = new Set(`${d} ${about}`.toLowerCase().match(/[a-z]{2,}/g).filter((w) => !common.has(w)));
+      const words = new Set((`${d} ${about}`.toLowerCase().match(/\p{L}{2,}/gu) || []).filter((w) => !common.has(w)));
       list.push({ name: prefix + d, plain: d, about, words });
     }
   // Rare words say more about a topic than words every skill uses.
-  const seen = {};
-  for (const s of list) for (const w of s.words) seen[w] = (seen[w] || 0) + 1;
-  const weight = (words) => words.reduce((n, w) => n + Math.log(list.length / seen[w]), 0);
+  const seen = new Map();
+  for (const s of list) for (const w of s.words) seen.set(w, (seen.get(w) || 0) + 1);
+  const weight = (words) => words.reduce((n, w) => n + Math.log(list.length / seen.get(w)), 0);
   const pairs = [];
   for (let i = 0; i < list.length; i++)
     for (let j = i + 1; j < list.length; j++) {

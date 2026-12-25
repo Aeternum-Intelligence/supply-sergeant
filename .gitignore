@@ -1,2 +1,5 @@
 node_modules/
 *.tmp
+# Personal data of the first version lived here
+local/
+scan/

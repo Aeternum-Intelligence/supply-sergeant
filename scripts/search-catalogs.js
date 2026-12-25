@@ -59,6 +59,6 @@ for (const { p, market, matched } of hits.slice(0, 15)) {
   console.log(`\n${id}${state}  (matched: ${matched.join(', ')})`);
   console.log(`  ${clean(p.description, 250) || 'No description'}`);
   console.log(`  by: ${clean(author, 80) || 'not stated'} | source: ${clean(src || p.homepage, 200) || 'inside marketplace ' + market}`);
-  if (!state) console.log(`  install: /plugin install ${id}`);
+  if (!state) console.log(`  install: /plugin install ${id} (not checked: run vet.js on its repo first)`);
 }
 if (hits.length > 15) console.log(`\n${hits.length - 15} more not shown. Add keywords to narrow.`);

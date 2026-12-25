@@ -14,7 +14,7 @@ Route: brainstorming (scope is clear) > systematic-debugging (cause first) > cod
 - **Finds missing skills.** When nothing installed knows the subject, it searches your plugin marketplaces and then GitHub.
 - **Surveys GitHub on first use.** It asks about your work, then looks through public skill and plugin repos with 100 or more stars. You get about 10 picks: some that fit your work, and some you may not know exist.
 - **Keeps looking.** A weekly scan suggests up to 5 new ones. A monthly check lists plugins you don't use and skills that overlap.
-- **Checks before installing.** It reads every readable file of a repo at one exact version, tells you what could run on your computer, and installs only that version. Nothing is installed until you say yes to it.
+- **Checks before installing.** It reads the text files of a repo at one exact version, lists what it could not read, tells you what could run on your computer, and installs only that version. Nothing is installed until you say yes to it.
 - **Learns your preferences.** Say "use X instead, from now on" and it will.
 
 ## Install
@@ -26,7 +26,7 @@ Route: brainstorming (scope is clear) > systematic-debugging (cause first) > cod
 
 Start a new session and give Claude something to do. The first task sets it up.
 
-You need Node.js 20 or newer and git. If the GitHub CLI (`gh`) is installed and signed in, the survey uses it and can look inside many more repos.
+You need Node.js 20 or newer, git, and Claude Code 2.1.324 or newer (older versions can't install the exact version that was checked). If the GitHub CLI (`gh`) is installed and signed in, the survey uses it and can look inside many more repos.
 
 It works best with [superpowers](https://github.com/obra/superpowers), which supplies the brainstorming, debugging and verification skills in the default route. Without it, Claude does those steps by hand.
 
@@ -37,7 +37,7 @@ Your choices live in `~/.claude/quartermaster/`, outside the plugin, so updates 
 | File | What it holds |
 |---|---|
 | `go-tos.md` | Your preferred skill for each kind of task. Wins over the defaults |
-| `profile.json` | Your work in one sentence, search keywords, and switches: `"survey": false` stops the first survey and the weekly scan, `"rulesReview": true` turns on a monthly review of your CLAUDE.md files |
+| `profile.json` | Your work in one sentence, search keywords, and switches: `"survey": false` stops the first survey and the weekly scan, `"searchForTasks": false` stops searches when a task has no fitting skill, `"rulesReview": true` turns on a monthly review of your CLAUDE.md files |
 | `discover.md` | Every repo the survey found, sorted by type of work |
 
 ## Privacy and safety

@@ -28,6 +28,7 @@ function manifestKeys(text) {
     const parts = [top, ...(Array.isArray(top.plugins) ? top.plugins : [])].filter((p) => p && typeof p === 'object');
     return {
       hooks: parts.some((p) => 'hooks' in p),
+      monitors: parts.some((p) => 'monitors' in p || (p.experimental && typeof p.experimental === 'object' && 'monitors' in p.experimental)),
       servers: parts.some((p) => 'mcpServers' in p || 'lspServers' in p),
       outside: parts.map((p) => p.source).filter((x) => x && typeof x === 'object'),
     };
@@ -37,7 +38,8 @@ function manifestKeys(text) {
 }
 
 // Errs towards yes: any spelling of a top-level hooks key, or a header too odd to read plainly.
-function skillHooks(text) {
+function skillHooks(raw) {
+  const text = raw.replace(/\r\n|[\r\u0085\u2028\u2029]/g, '\n'); // every line break YAML knows
   const head = (text.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---/) || [])[1];
   if (head === undefined) return /^\uFEFF?---/.test(text);
   // Only lines at the outermost level are keys; deeper ones are often just the description's text.
@@ -73,6 +75,7 @@ async function inspect(repo, fetchJson = get) {
   const unreadSkills = skillFiles.length - skillTexts.filter((t) => t !== null).length;
   const risks = [];
   if (count(/(^|\/)hooks\/[^/]*\.json$/i) || declared.some((d) => d && d.hooks) || skillTexts.some((t) => t && skillHooks(t))) risks.push('HOOKS (run automatically)');
+  if (count(/(^|\/)monitors\/[^/]*\.json$/i) || declared.some((d) => d && d.monitors)) risks.push('BACKGROUND MONITORS (run automatically)');
   if (count(/(^|\/)\.?(mcp|lsp)\.json$/i) || declared.some((d) => d && d.servers)) risks.push('MCP SERVER');
   const code = count(/\.(sh|bash|zsh|ps1|psm1|bat|cmd|vbs|py|pyw|rb|pl|php|lua|go|rs|js|mjs|cjs|jsx|ts|mts|tsx)$/i);
   if (code) risks.push(`${code} code files`);
@@ -89,7 +92,7 @@ function describe({ r, info }) {
     `${clean(r.description, 200) || 'No description'}`,
     `matched: ${[...r.why].join(', ')} | stars ${r.stargazers_count}, forks ${r.forks_count} | created ${r.created_at.slice(0, 10)}, pushed ${r.pushed_at.slice(0, 10)} | license ${(r.license && r.license.spdx_id) || 'none'}`,
     `holds: ${info.skills} skill(s) | can run here: ${info.risks.join(', ') || 'not detected (read the files before installing)'}`,
-    `https://github.com/${r.full_name} | ${info.market ? `/plugin marketplace add ${r.full_name}` : 'no marketplace file: copy the skill folder by hand'}`,
+    `https://github.com/${r.full_name} | ${info.market ? 'installs as a plugin' : 'installs as a single skill folder'} | not checked yet: run vet.js, which prints the install command`,
   ];
 }
 

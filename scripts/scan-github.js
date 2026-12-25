@@ -37,6 +37,10 @@ const known = (name) => name in state.seen || Date.now() - (state.rejected[name]
 const since = (days) => new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
 // Skills for one job. Leaves the weekly scan's state and list alone.
 async function find(keywords) {
+  if (readJson(path.join(dir, 'profile.json'), {}).searchForTasks === false) {
+    console.log('The user turned off GitHub searches for tasks. Skip this step and say so in the result line.');
+    return;
+  }
   if (!keywords.length || keywords.length > 4) throw new Error('Usage: node scan-github.js --find <keyword> [keyword...] (1 to 4 keywords)');
   const found = new Map();
   const errors = [];

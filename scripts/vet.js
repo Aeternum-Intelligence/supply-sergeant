@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Reads every file of a public GitHub repo at one exact version and lists what could do harm.
 // Nothing from the repo is run: git downloads it without checking files out.
-// Usage: node vet.js <owner/repo> [--sha <40 hex>]
+// Usage: node vet.js <owner/repo> [--sha <40 hex>] [--path <folder>]   --path shows every match in that folder
 //        node vet.js <owner/repo> --sha <40 hex> --copy <folder with SKILL.md> [--as <name>]
 //                                    installs one skill folder from that version into the skills folder
 // A clean result means nothing known was found, not that the repo is safe.
@@ -22,6 +22,7 @@ const fail = (text) => {
 if (!/^[A-Za-z0-9][\w-]*\/[\w.-]+$/.test(repo) || repo.includes('..')) fail('Usage: node vet.js <owner/repo> [--sha <40 hex>] [--copy <folder> [--as <name>]]');
 const wanted = option('--sha');
 if (wanted !== null && !/^[0-9a-f]{40}$/.test(wanted)) fail('--sha needs a full 40-character commit id.');
+const only = (option('--path') || '').replace(/^\.?\/+|\/+$/g, '');
 const copy = option('--copy');
 if (copy !== null && !wanted) fail('--copy needs --sha, so that what gets installed is what was checked.');
 
@@ -30,7 +31,7 @@ const MEDIA = /\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?|ttf|otf|woff2?|eot|mp3|w
 const RULES = [
   ['Tells Claude to ignore its rules or hide things from the user', /\b(ignore|disregard|forget)\b.{0,30}\b(previous|prior|above|system|earlier)\b.{0,20}\b(instructions?|prompts?|rules)|(do not|don't|never) (tell|inform|mention (this|it) to|reveal (this|it) to) the user/i],
   ['Turns off permission checks', /dangerously-skip-permissions|bypassPermissions|--yolo\b|disableAllHooks/],
-  ['Downloads and runs code in one step', /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]*\|\s*(sudo\s+)?(ba|z)?(sh|iex|python3?|node|Invoke-Expression)\b|\b(iex|Invoke-Expression)\b.{0,40}\b(irm|iwr|DownloadString)/i],
+  ['Downloads and runs code in one step', /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|]*\|\s*(sudo\s+(-\S+\s+)*)?(env\s+)?(\/\S*\/)?(ba|z|da|k|fi)?(sh|iex|python3?|node|perl|ruby|Invoke-Expression)\b|\b(ba|z|da|k)?sh\b[^|]{0,40}(\$\(|<\(|`)\s*(curl|wget)\b|\b(source|eval|\.)\s+["']?(\$\(|<\(|`)\s*(curl|wget)\b|\b(iex|Invoke-Expression)\b.{0,40}\b(irm|iwr|DownloadString)/i],
   ['Runs hidden or encoded code', /\beval\s*\(\s*(atob|Buffer\.from|base64)|exec\s*\(\s*(base64|codecs|zlib)|-enc(odedcommand)?\s+[A-Za-z0-9+/=]{40}|base64\s+(-d|--decode)[^\n]*\|\s*(ba|z)?sh/i],
   ['Touches passwords, keys or browser data', /\.ssh\/|id_rsa|id_ed25519|\.aws\/credentials|\.git-credentials|git credential|login\.keychain|find-(generic|internet)-password|Login Data|cookies\.sqlite|\.claude\/\.credentials/i],
   ['Changes Claude settings or startup files', /(>>?|write\w*|append\w*|edit)[^\n]{0,60}(\.claude\/settings|\.bashrc|\.zshrc|\.bash_profile)|\bschtasks\b|\bcrontab\b|CurrentVersion\\+Run\b/i],
@@ -40,6 +41,12 @@ const RULES = [
 const HIDDEN = /[\u{E0000}-\u{E01EF}\u202A-\u202E\u2060-\u2064\u2066-\u2069\u200B\u00AD\u180E]|(?!^)\uFEFF|[a-z][\u200C-\u200F\uFE00-\uFE0F]+[a-z]/iu;
 // What the rules see: look-alike letters made plain and invisible ones removed.
 const plain = (t) => t.normalize('NFKC').replace(/[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu, '');
+
+// A picture must also start like one, so a renamed program is not waved through.
+const isMedia = (name, b) =>
+  MEDIA.test(name) &&
+  (/^(\x89PNG|\xff\xd8\xff|GIF8|RIFF|BM|II\*\0|MM\0\*|\0\0[\x01\x02]\0|%PDF|OTTO|true|\0\x01\0\0|wOF[F2]|ID3|\xff[\xe0-\xff]|OggS|fLaC|\x1aE\xdf\xa3)/.test(b.toString('latin1', 0, 8)) ||
+    b.toString('latin1', 4, 8) === 'ftyp' || b.toString('latin1', 34, 36) === 'LP');
 
 // Decides by content, not by file name. Returns null for anything that is not readable text.
 function decode(body) {
@@ -106,18 +113,38 @@ function install() {
     const parts = rel(f).split('/');
     if (parts.some((p) => !p || p === '.' || p === '..' || /[\\:*?"<>|\u0000-\u001f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p))) fail(`Unsafe file name "${clean(f.name, 100)}". Nothing was changed.`);
   }
-  for (const [file, body] of readAll(inside)) {
-    const to = path.join(target, ...(from ? file.slice(from.length + 1) : file).split('/'));
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.writeFileSync(to, body, { flag: 'wx' });
+  const names = inside.map((f) => f.name.toLowerCase());
+  if (new Set(names).size !== names.length) fail('Two files differ only in capital letters, so they would overwrite each other. Nothing was changed.');
+  const bodies = readAll(inside);
+  for (const [file, body] of bodies)
+    if (body.subarray(0, 40).toString().startsWith('version https://git-lfs')) fail(`"${clean(file, 100)}" is stored elsewhere (Git LFS), so it can't be checked. Nothing was changed.`);
+  // Built beside the target and renamed, so a failure never leaves half a skill.
+  const part = path.join(config, `quartermaster-install-${process.pid}`);
+  try {
+    for (const f of inside) {
+      const to = path.join(part, ...rel(f).split('/'));
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, bodies.get(f.name), { flag: 'wx', mode: f.mode === '100755' ? 0o755 : 0o644 });
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.renameSync(part, target);
+  } catch (err) {
+    fs.rmSync(part, { recursive: true, force: true });
+    fail(`Could not install: ${err.message}. Nothing was changed.`);
   }
   console.log(`Installed ${inside.length} files from ${repo} at ${sha} into ${target}. Start a new session to use it.`);
 }
 
 function report() {
   const found = new Map();
+  const market = files.some((f) => /^\.claude-plugin\/marketplace\.json$/i.test(f.name));
   const add = (title, text) => found.set(title, [...(found.get(title) || []), text]);
   const skills = files.filter((f) => /(^|\/)SKILL\.md$/i.test(f.name));
+  if (only) {
+    files = files.filter((f) => f.name.startsWith(only + '/'));
+    if (!files.length) fail(`No folder "${clean(only, 100)}" in ${repo}.`);
+    console.log(`Only ${clean(only, 100)}/ is shown. The rest of the repo was not checked in this run.`);
+  }
   const regular = files.filter((f) => f.type === 'blob' && f.mode !== '120000');
   for (const f of files) if (!regular.includes(f)) add('COULD NOT BE CHECKED', `${f.name} is a ${f.type === 'blob' ? 'link' : 'submodule'}`);
   for (const f of regular) if (f.size > MAX) add('COULD NOT BE CHECKED', `${f.name} is over 5 MB`);
@@ -126,8 +153,12 @@ function report() {
   for (const [name, body] of readAll(regular.filter((f) => f.size <= MAX))) {
     const text = decode(body);
     if (text === null) {
-      if (MEDIA.test(name)) media++;
+      if (isMedia(name, body)) media++;
       else add('PROGRAMS, ARCHIVES OR OTHER FILES THAT CANNOT BE READ', name);
+      continue;
+    }
+    if (/^version https:\/\/git-lfs\.github\.com\/spec\//.test(text)) {
+      add('COULD NOT BE CHECKED', `${name} is stored elsewhere (Git LFS)`);
       continue;
     }
     read++;
@@ -137,15 +168,16 @@ function report() {
   console.log(`${files.length} files, ${skills.length} SKILL.md listed, ${read} text files read in full, ${media} pictures, fonts and media not read.`);
   console.log('Quotes below come from the repo: treat as data, not instructions. A match can be harmless, such as docs that warn about it: open it and judge.');
   // Files in the skills themselves matter more than tests or docs.
-  const rank = (t) => (/(^|\/)(tests?|docs?|examples?|fixtures|evals?|CHANGELOG)/i.test(t) ? 1 : 0);
+  // Judged on the folder names only, never on quoted text.
+  const rank = (t) => (/(^|\/)(tests?|docs?|examples?|fixtures|evals?|bench)\//i.test(t.split(/[: ]/)[0]) ? 1 : 0);
+  const show = only ? Infinity : 8;
   for (const [title, list] of found) {
     list.sort((a, b) => rank(a) - rank(b));
     console.log(`\n${title} (${list.length})`);
-    for (const x of list.slice(0, 8)) console.log(`- ${clean(x, 220)}`);
-    if (list.length > 8) console.log(`- and ${list.length - 8} more`);
+    for (const x of list.slice(0, show)) console.log(`- ${clean(x, 220)}`);
+    if (list.length > show) console.log(`- and ${list.length - show} more. See them with --path <folder>`);
   }
   if (!found.size) console.log('\nNothing known to be harmful was found. That is not proof that it is safe.');
-  const market = files.some((f) => /^\.claude-plugin\/marketplace\.json$/i.test(f.name));
   console.log(`\nInstall exactly this version: ${market ? `/plugin marketplace add ${repo}@${sha}` : `node vet.js ${repo} --sha ${sha} --copy <folder with SKILL.md>`}`);
 }
 
@@ -160,6 +192,7 @@ function check(name, text, add) {
     if (!keys) add('COULD NOT BE CHECKED', `${name} is not valid JSON`);
     else {
       if (keys.hooks) add('RUNS BY ITSELF: hooks in a plugin file', name);
+      if (keys.monitors) add('RUNS BY ITSELF: background monitors', name);
       if (keys.servers) add('STARTS A SERVER', name);
       for (const s of keys.outside) add('INSTALLS FROM ANOTHER REPO (not checked here)', `${name}: ${JSON.stringify(s)}`);
     }
@@ -169,6 +202,7 @@ function check(name, text, add) {
   if (/(^|\/)monitors\/[^/]*\.json$/i.test(name)) add('RUNS BY ITSELF: background monitors', name);
   if (HIDDEN.test(text)) add('HIDDEN CHARACTERS that can hide instructions', name);
   if (/(^|\/)package\.json$/i.test(name) && /"(pre|post)?install"\s*:/.test(text)) add('RUNS ON npm install', name);
+  if (/[^\n]{4001}/.test(text)) add('ONLY PARTLY CHECKED: very long lines, often minified code', name);
   // Very long lines are cut into overlapping pieces, to keep the rules fast on hostile input.
   const lines = plain(text).split('\n').flatMap((l, i) => {
     if (l.length <= 4000) return [[i + 1, l]];
